@@ -45,28 +45,136 @@ On the official test set (details and caveats in the [results report](docs/progr
 
 ## Reproduce the study
 
-Use Python 3.10 or newer and a CUDA GPU. TorchVision downloads CIFAR-10 into the ignored `data/` directory; alternatively, `scripts/download_cifar10_parquet.sh data` fetches the pinned University of Toronto Hugging Face mirror after installing `.[dev,hf-data]`. The default seed `2026` splits the 50,000 training images into 45,000 training and 5,000 validation images. The official test set is used only for final evaluation. The diffusion model is the public `google/ddpm-cifar10-32` checkpoint, stored under `checkpoints/ddpm-cifar10-32`.
+Use Python 3.10 or newer. The tests and the CPU recomputation in step 3 need no GPU; every other step needs a CUDA GPU. The trained weights and the saved per-run outputs of the voting experiments are attached to the [`final-checkpoints` release](https://github.com/yyifan-Onyen/adversarial-image-defense/releases/tag/final-checkpoints); the diffusion model is the public `google/ddpm-cifar10-32` checkpoint. The default seed `2026` splits the 50,000 training images into 45,000 training and 5,000 validation images, and the official test set is used only for final evaluation.
+
+Commands are written for bash (Git Bash on Windows). In PowerShell, activate with `.\.venv\Scripts\Activate.ps1` and call `curl.exe` instead of `curl`. Steps 1 to 4 were checked end to end in an empty directory on Windows with an RTX 5090.
+
+### 1. Set up
 
 ```bash
+git clone --branch "Ruqing-EPS-AD+FreqPure" https://github.com/yyifan-Onyen/adversarial-image-defense.git
+cd adversarial-image-defense
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
-adversarial-image-defense train-classifier --epochs 20
-adversarial-image-defense fit-detector --classifier checkpoints/classifier.pt
-adversarial-image-defense fit-epsad --classifier checkpoints/classifier.pt
-adversarial-image-defense ablate-squeezers --feature-cache checkpoints/detector.features.npz
-adversarial-image-defense evaluate --epsad checkpoints/epsad.pt \
-  --output runs/final-freqpure/evaluation.json
-adversarial-image-defense adaptive-attack --split test --examples 1000 --batch-size 125 \
-  --output runs/final-freqpure/adaptive.json
-adversarial-image-defense benchmark-latency --split test --examples 1024 \
-  --output runs/final-freqpure/latency.json
-pytest -q
+python -m pip install -e ".[dev,hf-data,freqpure]"
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
-`evaluate`, `adaptive-attack`, and `benchmark-latency` default to the once-reference FreqPure spec in [`configs/freqpure-ref-once.json`](configs/freqpure-ref-once.json); [`configs/freqpure.json`](configs/freqpure.json) is the released per-step reference. The validation-only reference ablation uses `probe-purifier` with each spec and `--adaptive-examples 256 --adaptive-surrogate-steps 10`; [`scripts/reference_variability.py`](scripts/reference_variability.py) measures how much the reference changes between random draws.
+On Windows, pip installs a CPU-only PyTorch and the last line prints `False`. Install a CUDA build before running any GPU step; this is the command we tested, with Python 3.13 and an RTX 5090:
 
-The measured outputs of these runs are committed under [`results/`](results): `results/final/` (test set) and `results/validation/` (design-time validation runs); `results/preliminary/` keeps the October classifier and squeezing-detector records. On an RTX 5090 the three final runs take about 25 minutes (latency), 80 minutes (evaluation), and 3 hours (adaptive). `--device auto` selects CUDA, then Apple MPS, then CPU. Checkpoints, data, and run output are ignored by Git. Validation-split runs (`--split validation`) are for integration checks and model selection only.
+```powershell
+python -m pip install "torch==2.13.0+cu130" "torchvision==0.28.0+cu130" --index-url https://download.pytorch.org/whl/cu130
+```
+
+### 2. Download the trained weights and the diffusion model
+
+```bash
+mkdir -p checkpoints runs/vote
+base=https://github.com/yyifan-Onyen/adversarial-image-defense/releases/download/final-checkpoints
+for f in classifier.pt epsad.pt detector.json detector.features.npz; do
+  curl -L --fail -o checkpoints/$f $base/$f
+done
+hf download google/ddpm-cifar10-32 config.json diffusion_pytorch_model.safetensors \
+  --local-dir checkpoints/ddpm-cifar10-32
+python -m pytest -q
+```
+
+The last line runs 24 tests on the CPU in under a minute.
+
+### 3. Recompute the reported voting results without a GPU
+
+The release also holds the classifier logits of every purification run in the voting experiments, so their results can be recomputed in seconds.
+
+```bash
+base=https://github.com/yyifan-Onyen/adversarial-image-defense/releases/download/final-checkpoints
+for f in vote-test.npz vote-cw.npz vote-adaptive.npz vote-gate.npz vote-val1000.npz; do
+  curl -L --fail -o runs/vote/$f $base/$f
+done
+python scripts/vote_arbitrated_replay.py
+python scripts/vote_runs.py --analyze runs/vote/vote-test.npz
+python scripts/vote_runs.py --analyze runs/vote/vote-cw.npz
+python scripts/vote_adaptive.py --analyze runs/vote/vote-adaptive.npz
+python scripts/vote_gate_attack.py --analyze runs/vote/vote-gate.npz
+```
+
+Each command writes a JSON file under `runs/vote/` whose results equal those in the file of the same name under `results/final/`.
+
+### 4. Quick GPU check
+
+```bash
+python scripts/vote_runs.py --split test --examples 1000 --runs 3 \
+  --conditions clean pgd_8_255 --output runs/vote/check.json
+```
+
+This takes about three minutes on an RTX 5090. The first GPU command also downloads CIFAR-10 through TorchVision into `data/`, which took half an hour in our test; `bash scripts/download_cifar10_parquet.sh data` fetches a pinned Hugging Face mirror instead. Expect about 91% for `clean` under EPS-AD routing, and about 80% with a single purification and 82% with a 3-vote for `pgd_8_255` under always-on purification.
+
+### 5. Full experiments
+
+These commands produced the committed results on an RTX 5090. They write to the ignored `runs/` directory; the committed copies are under `results/final/`, `results/validation/`, and `results/preliminary/`.
+
+The five-variant study of November 18:
+
+```bash
+# Squeezer ablation
+adversarial-image-defense ablate-squeezers --feature-cache checkpoints/detector.features.npz
+# 10,000-image transfer evaluation and 1,000-image C&W (about 80 minutes)
+adversarial-image-defense evaluate --epsad checkpoints/epsad.pt \
+  --output runs/final-freqpure/evaluation.json
+# Four white-box adaptive attacks on 1,000 test images (about 3 hours)
+adversarial-image-defense adaptive-attack --split test --examples 1000 --batch-size 125 \
+  --output runs/final-freqpure/adaptive.json
+# Serving cost with one purification per image (about 25 minutes)
+adversarial-image-defense benchmark-latency --split test --examples 1024 \
+  --output runs/final-freqpure/latency.json
+```
+
+The validation-only reference ablation, with the settings recorded in its result files:
+
+```bash
+# Three reference modes: 1,000 images under transfer attacks, 256 under an adaptive attack with a one-step surrogate
+adversarial-image-defense probe-purifier --purifier configs/freqpure.json \
+  --examples 1000 --batch-size 125 --adaptive-examples 256 --output runs/reference-ablation/per_step.json
+adversarial-image-defense probe-purifier --purifier configs/freqpure-ref-once.json \
+  --examples 1000 --batch-size 125 --adaptive-examples 256 --output runs/reference-ablation/once.json
+adversarial-image-defense probe-purifier --purifier configs/freqpure-ref-eps.json \
+  --examples 1000 --batch-size 125 --adaptive-examples 256 --output runs/reference-ablation/eps.json
+# per_step and once again, 256 images under an adaptive attack with a ten-step surrogate
+adversarial-image-defense probe-purifier --purifier configs/freqpure.json \
+  --examples 256 --adaptive-examples 256 --adaptive-surrogate-steps 10 \
+  --output runs/reference-ablation/per_step-surrogate10.json
+adversarial-image-defense probe-purifier --purifier configs/freqpure-ref-once.json \
+  --examples 256 --adaptive-examples 256 --adaptive-surrogate-steps 10 \
+  --output runs/reference-ablation/once-surrogate10.json
+# Draw-to-draw variation of the reference in the low band (256 images, 16 draws)
+python scripts/reference_variability.py
+```
+
+The voting, arbitrated-mode, and fifth-attack experiments of November 27 to 28:
+
+```bash
+# Validation run that fixed the 3-vote setting, then the test set (about 2 hours) and C&W (about 10 minutes)
+python scripts/vote_runs.py --split validation --examples 1000 --runs 7 \
+  --output runs/vote/vote-val1000.json
+python scripts/vote_runs.py --split test --examples 10000 --runs 5 \
+  --output runs/vote/vote-test.json
+python scripts/vote_runs.py --split test --examples 1000 --subset-seed-offset 1 \
+  --conditions cw_l2 --runs 5 --output runs/vote/vote-cw.json
+# Arbitrated mode replayed on the two test-set runs above (CPU, seconds)
+python scripts/vote_arbitrated_replay.py
+# Serving cost with one purification (about 22 minutes) and with a 3-vote (about 35 minutes), run back to back
+adversarial-image-defense benchmark-latency --split test --examples 1024 \
+  --output runs/vote/latency-single.json
+adversarial-image-defense benchmark-latency --split test --examples 1024 \
+  --purifier configs/freqpure-ref-once-vote3.json --output runs/vote/latency-vote3.json
+# Four adaptive attacks with votes (about 3 hours), then the fifth, gate-aware attack (about 3.5 hours).
+# Both resume after an interruption; the second reads the candidates saved by the first.
+python scripts/vote_adaptive.py --output runs/vote/vote-adaptive.json
+python scripts/vote_gate_attack.py --output runs/vote/vote-gate.json
+```
+
+To retrain instead of downloading the weights, run `adversarial-image-defense train-classifier --epochs 20`, then `fit-detector --classifier checkpoints/classifier.pt` and `fit-epsad --classifier checkpoints/classifier.pt`, before anything else. These commands overwrite the files in `checkpoints/`. GPU training is not bit-reproducible, so the retrained weights give slightly different numbers, and the saved runs on the release no longer correspond to them.
+
+`evaluate`, `adaptive-attack`, and `benchmark-latency` default to the once-reference FreqPure spec in [`configs/freqpure-ref-once.json`](configs/freqpure-ref-once.json); [`configs/freqpure.json`](configs/freqpure.json) is the released per-step reference, and [`configs/freqpure-ref-once-vote3.json`](configs/freqpure-ref-once-vote3.json) purifies every routed image three times in parallel and takes the majority vote. `--device auto` selects CUDA, then Apple MPS, then CPU. Checkpoints, data, and run output are ignored by Git. Validation-split runs (`--split validation`) are for integration checks and model selection only.
 
 ## Earlier design
 

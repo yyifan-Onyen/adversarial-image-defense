@@ -2,46 +2,55 @@
 
 An empirical study of input-side defenses for a clean-trained CIFAR-10 classifier. Following the [final project proposal](docs/final-project-proposal.pdf), the project is a controlled test of whether **detection gains translate into useful accuracy after accounting for latency and attack adaptation**.
 
-This repository is the workspace for Team 5's CSCI 8000 final project at the University of Georgia. The [experimental protocol](docs/experimental-protocol.md) records the data split, components, attacks, and metrics; the [results report](docs/progress-report.md) contains every measured number.
+This repository is the workspace for Team 5's CSCI 8000 final project at the University of Georgia. The [final report](docs/final-report.md) presents the complete study, results, and analysis; the [experimental protocol](docs/experimental-protocol.md) records the data split and baseline setup, and [docs/progress-report.md](docs/progress-report.md) preserves the earlier five-variant progress report.
 
-**Current state (November 18, 2026):** All proposal experiments have been run on the official CIFAR-10 test set: the 10,000-image matched evaluation (clean, FGSM, PGD at 4/255 and 8/255), C&W L2 on a fixed 1,000-image subset, a white-box adaptive evaluation on a fixed 1,000-image subset, and a serving-cost benchmark. Nothing in the test-set runs was used for model selection.
+**Current state:** All experiments are complete on the official CIFAR-10 test set and archived under [`results/`](results): the five-variant single-run baseline (`evaluation.json`, `adaptive.json`, `latency.json`) and the matched voting, arbitrated-mode, queued 3-vote latency, and five-attack white-box suite (`vote-test.json`, `vote-cw.json`, `vote-arbitrated-replay.json`, `latency-single.json`, `latency-vote3.json`, `vote-adaptive.json`, `vote-gate.json`). Nothing in the test-set runs was used for model selection.
 
 ## Design
 
-Every variant uses the same frozen ResNet-18 and the same purifier; only the routing differs.
+Every variant uses the same frozen ResNet-18 classifier and the same FreqPure purifier; only the detector, routing, number of purifications, and label arbitration differ.
 
-| Variant | Detector | Purified inputs |
+| Mode / Variant | Detector | Purification & decision policy |
 |---|---|---|
-| `none` | — | none |
-| `max` | Feature squeezing, max-disagreement rule (Xu et al., NDSS 2018) | flagged |
-| `fusion` | Feature squeezing, logistic-regression fusion of the three disagreements and the prediction margin | flagged |
-| `epsad` | EPS-AD (Zhang et al., ICML 2023): expected perturbation score + deep-kernel MMD | flagged |
-| `always` | — | all |
+| `none` | — | None (raw classifier prediction) |
+| `max` | Feature squeezing, max-disagreement rule (Xu et al., NDSS 2018) | Purify flagged inputs (1 run) |
+| `fusion` | Feature squeezing, logistic-regression fusion of 3 disagreements + margin | Purify flagged inputs (1 run) |
+| `epsad` (compute-saving) | EPS-AD (Zhang et al., ICML 2023): EPS + deep-kernel MMD | Flagged inputs: 1 run or 3-run majority vote with cross-batch queueing; unflagged: raw prediction |
+| `infer_arbitrated` (arbitrated) | EPS-AD | Flagged inputs: 3-run majority vote; unflagged: purify once, keep raw if it agrees, else run 2 more purifications and overturn raw only on 3-of-3 unanimity |
+| `always` | — | Purify every input (1 run baseline, or 3-run majority vote) |
 
-All three detectors are calibrated to a 5% false-positive rate on clean validation images. The squeezing detectors are the weak detectors of the study and EPS-AD the strong one, so the comparison isolates the effect of detection quality on end-to-end accuracy. `max` and `fusion` are the proposal's baseline and learned detector; EPS-AD was added because the two squeezing detectors are too close in quality to answer the research question on their own. The fusion detector is trained on FGSM and PGD at 4/255 as in the proposal; EPS-AD uses its paper's FGSM / FGSM-L2 examples at 1/255. FreqPure and the diffusion model are used as released, without adversarial training; all attacks are our own PyTorch implementations.
+All three detectors are calibrated to a 5% false-positive rate on the 5,000 clean validation images. The squeezing detectors are the weak detectors of the study and EPS-AD the strong one, isolating the effect of detection quality on end-to-end accuracy. `max` and `fusion` are the proposal's baseline and learned detector; EPS-AD was added because the two squeezing detectors are too close in quality to answer the research question on their own. The fusion detector is trained on FGSM and PGD at 4/255; EPS-AD uses its paper's FGSM / FGSM-L2 examples at 1/255. FreqPure and the diffusion model are used without adversarial training; all attacks are native PyTorch implementations (no ART).
 
-The purifier is FreqPure (ICML 2025) on the public `google/ddpm-cifar10-32` diffusion model: diffuse to t = 999, run 100 DDPM steps, and at each step replace the low-frequency amplitude of the clean estimate and constrain its low-frequency phase using a reference image. The released code redraws the reference (input diffused to t = 50, then denoised in one step) at every step, for 200 UNet calls per image. We compute the reference **once** (101 UNet calls); the [results report](docs/progress-report.md#reference-ablation-once-versus-per-step) shows this halves the cost with no measured loss under transfer or adaptive attacks.
+The purifier is FreqPure (Pei et al., ICML 2025) on the public `google/ddpm-cifar10-32` diffusion model: diffuse to `t = 999`, run 100 DDPM steps, and at each step replace the low-frequency amplitude of the clean estimate and project its low-frequency phase within ±0.3 rad of a reference image. The released code redraws the reference (`t = 50`, one-step denoised) at every step (200 UNet calls/image). We compute the reference **once** (101 UNet calls/image), halving cost with no measured accuracy loss under transfer or adaptive attacks (see [final report, Section 4.2](docs/final-report.md#42-design-time-validation-ablations-validation-split-only)).
 
 ```mermaid
 flowchart LR
-    x[Input image] --> d{Detector<br/>max / fusion / EPS-AD}
-    d -->|Unflagged| f[Frozen ResNet-18]
-    d -->|Flagged| q[Cross-batch queue]
-    q --> p[FreqPure, reference computed once]
-    p --> f2[Frozen ResNet-18]
-    f --> r[Prediction]
+    x["Input image"] --> d{"Detector<br/>max / fusion / EPS-AD"}
+    d -->|"Unflagged (routed)"| f["Frozen ResNet-18"]
+    d -->|"Flagged"| q["Cross-batch queue"]
+    q --> p["FreqPure (ref once, 1 or 3 runs)"]
+    p --> f2["Frozen ResNet-18"]
+    f --> r["Prediction"]
     f2 --> r
 ```
 
 ## Main findings
 
-On the official test set (details and caveats in the [results report](docs/progress-report.md)):
+Full tables, 95% paired bootstrap intervals, and batch provenance are in the [final report](docs/final-report.md):
 
-1. **Learned fusion does not consistently beat the max rule.** At the same 5% false-positive rate it is better on FGSM and C&W but worse on PGD (PGD-8 accuracy 25.0% vs 40.1%); both squeezing detectors miss most attacks.
-2. **Under transfer attacks, better detection does translate into accuracy.** Raising detector AUROC from 0.76-0.87 (squeezing) to 1.00 (EPS-AD) lifts PGD-8 accuracy from 25.0-40.1% to 80.0%, matching always-on purification (80.3%) while keeping clean accuracy at 91.4% instead of 86.3%.
-3. **Selective routing improves throughput only with cross-batch queueing.** At 0-25% attacked traffic, queued EPS-AD routing serves images 2.0-3.9× faster than always-on purification; purifying flagged rows inside each batch gives almost no gain. Above about 75% attacked traffic the detector is pure overhead.
-4. **The detection gain does not survive an unseen attack or an adaptive attacker.** EPS-AD detects only 56.8% of C&W L2 examples (routed accuracy 54.1% vs 85.3% for always-on purification). Under white-box adaptive attacks, worst-case accuracy is 0.0% for max and fusion routing, 4.7% for EPS-AD routing, and 23.8% for always-on purification, because routing gives the attacker a way around the purifier.
-5. **One-step surrogates overstate diffusion-purification robustness.** Attacking FreqPure through a one-step surrogate leaves 84.0% accuracy; a ten-step surrogate brings it to 31.6% on the same images.
+1. **Learned fusion does not consistently beat the max rule (five-variant single-run baseline).** At 5% validation FPR, `fusion` improves over `max` on FGSM and C&W but drops on PGD (PGD-8 accuracy `25.0%` vs `40.1%`); both squeezing detectors are weak (AUROC `0.756–0.870`).
+2. **Under transfer attacks and low attack traffic, strong detection + cross-batch queueing + selective 3-run voting pays off (matched voting batch).** With EPS-AD (AUROC `1.000`), 3-run majority voting lifts 10,000-image test accuracy over single-run purification by `+1.8` to `+2.1` points (FGSM-4 `81.8% -> 83.6%`, FGSM-8 `76.0% -> 78.0%`, PGD-4 `82.8% -> 84.6%`, PGD-8 `80.1% -> 81.9%`) while keeping clean accuracy at `91.5%` vs `86.4%` for single-run always-on purification. With cross-batch queueing at 0% / 10% / 25% attacked traffic, EPS-AD + 3-vote runs in `9.9 / 17.5 / 28.1 ms/image` vs `28.6 / 28.5 / 28.5 ms/image` for single-run always-on purification; purifying inside each batch saves little.
+3. **Detection gains break down under unseen attacks and white-box adaptive attacks.** EPS-AD flags only `58.2%` of C&W L2 inputs (`56.5%` compute-saving accuracy vs `85.8%` for single-run always-on purification). Across five $L_\infty = 8/255$ white-box attacks (1,000 test images), worst-case accuracy for compute-saving EPS-AD routing collapses to `3.8%` vs `20.8%` for single-run always-on purification, and 3-run voting does not help under white-box EOT attacks (`purify`: `23.1% -> 22.5%`).
+4. **The arbitrated mode (`infer_arbitrated`) recovers missed attacks while keeping clean accuracy, but does not save compute and yields no significant white-box robustness gain.** On unflagged images whose first purification contradicts the raw label, only `26.2%` of clean inputs reach 3-of-3 unanimity versus `73.8%` of missed C&W inputs (`96.8%` accurate when unanimous). Requiring 3-of-3 unanimity keeps clean accuracy at `91.0%`, lifts C&W from `56.5%` to `80.8%` (`+24.3` points), and brings five-attack worst-case accuracy back to `21.4%` (tied with single-run always-on `20.8%`, 95% CI `[-0.04, +1.20]`). However, it requires more compute than single-run always-on purification (`1.34` mean purifications and an estimated `155.7` UNet calls per clean image vs `101`, serving latency unmeasured) and scores `45.0%` vs `55.9%` (`-10.9` points) on the gate-aware fifth attack `evade_gate`.
+5. **One-step surrogates severely overstate diffusion-purification robustness.** On validation (256 images), a 1-step surrogate leaves `84.0%` accuracy on the 100-step purifier; a 10-step surrogate drops it to `31.6%` on the same images.
+
+## Requirements and dependencies
+
+- **Python:** 3.10 or newer (end-to-end tested with Python 3.13 on Windows + NVIDIA GeForce RTX 5090, CUDA 13.0).
+- **Core dependencies** ([`pyproject.toml`](pyproject.toml)): `torch>=2.3`, `torchvision>=0.18`, `numpy>=1.26`, `scikit-learn>=1.4`, `scipy>=1.11`, `pillow>=10` (CPU `libjpeg`), `tqdm>=4.66`.
+- **Optional extras** (`pip install -e ".[dev,hf-data,freqpure]"`): `pytest>=8` (`dev`), `pyarrow>=15` (`hf-data`), `diffusers>=0.30` and `safetensors>=0.4` (`freqpure`), plus `huggingface_hub` (`hf` CLI) for downloading `google/ddpm-cifar10-32`.
+- **Tested versions used for the reported results:** `torch==2.13.0+cu130`, `torchvision==0.28.0+cu130`, `numpy==2.5.2`, `scikit-learn==1.9.1`.
+- **Hardware:** Unit tests and offline voting/arbitrated recomputation (step 3 below) run on CPU only; all training, attack generation, and latency benchmarks require a CUDA GPU.
 
 ## Reproduce the study
 
@@ -112,7 +121,7 @@ This takes about three minutes on an RTX 5090. The first GPU command also downlo
 
 These commands produced the committed results on an RTX 5090. They write to the ignored `runs/` directory; the committed copies are under `results/final/`, `results/validation/`, and `results/preliminary/`.
 
-The five-variant study of November 18:
+The five-variant single-run baseline:
 
 ```bash
 # Squeezer ablation
@@ -149,7 +158,7 @@ adversarial-image-defense probe-purifier --purifier configs/freqpure-ref-once.js
 python scripts/reference_variability.py
 ```
 
-The voting, arbitrated-mode, and fifth-attack experiments of November 27 to 28:
+The voting, arbitrated-mode, and fifth-attack experiments:
 
 ```bash
 # Validation run that fixed the 3-vote setting, then the test set (about 2 hours) and C&W (about 10 minutes)
@@ -178,15 +187,28 @@ To retrain instead of downloading the weights, run `adversarial-image-defense tr
 
 ## Earlier design
 
-The proposal's first purifier was a small residual autoencoder trained with reconstruction, classification, and identity losses (`train-purifier`). It recovered at most 69% attacked accuracy on validation while lowering clean accuracy to 80.5%, so it was replaced by FreqPure before any test-set evaluation; its validation results are kept in the [results report](docs/progress-report.md#superseded-autoencoder-purifier). The planned purifier-loss ablation applied to that trained autoencoder and is replaced by the FreqPure reference ablation.
+The proposal's first purifier was a small residual autoencoder trained with reconstruction, classification, and identity losses (`train-purifier`). It recovered at most 69.3% PGD accuracy on validation while lowering clean accuracy to 80.5%, so it was replaced by FreqPure before any test-set evaluation; its validation results are archived in [`results/validation/autoencoder-30epoch-val1000.json`](results/validation/autoencoder-30epoch-val1000.json) and summarized in [final report, Section 4.2](docs/final-report.md#42-design-time-validation-ablations-validation-split-only). The planned purifier-loss ablation applied to that trained autoencoder and was replaced by the FreqPure reference ablation.
+
+## External code and resources
+
+- **Dataset:** CIFAR-10 (Krizhevsky, 2009), loaded via TorchVision or the pinned Hugging Face mirror `uoft-cs/cifar10@0b2714987fa478483af9968de7c934580d0bb9a2` (`scripts/download_cifar10_parquet.sh`).
+- **Pretrained diffusion model:** [`google/ddpm-cifar10-32`](https://huggingface.co/google/ddpm-cifar10-32) (Ho et al., NeurIPS 2020), loaded via Hugging Face `diffusers` and kept frozen throughout all experiments.
+- **Prior methods and reference repositories:** The classifier architecture (ResNet-18, He et al., CVPR 2016), Feature Squeezing (Xu et al., NDSS 2018), EPS-AD (Zhang et al., ICML 2023; [`ZSHsh98/EPS-AD`](https://github.com/ZSHsh98/EPS-AD)), FreqPure (Pei et al., ICML 2025; [`GaozhengPei/FreqPure`](https://github.com/GaozhengPei/FreqPure)), multi-run ensemble voting, and standard attack paradigms (FGSM, PGD, C&W L2, BPDA, Selective PGD, EOT-PGD) are existing work. All attacks are native PyTorch implementations; although the proposal mentioned ART, ART is not used.
+- **AI coding tools disclosure:** Our unified PyTorch re-implementations of Feature Squeezing, EPS-AD, and FreqPure, as well as the white-box adaptive evaluation components (including `evade_gate`), were written with the assistance of AI coding tools. Experimental design, ablation hypotheses, queueing and arbitration rules, verification, and interpretation were carried out by the team.
 
 ## Limitations
 
-All results are empirical, from one seed and one classifier; nothing here is certified robustness. The adaptive attacks are strong standard choices (Selective PGD with exact EPS-AD gradients, BPDA for squeezers, EOT-PGD through a ten-step FreqPure surrogate) but not a proof of a lower bound. JPEG squeezing runs on the CPU through libjpeg (0.09 ms per image; a GPU nvJPEG path was slower and changed the features). Latency depends on the GPU and the batch size.
+- **Empirical upper bounds, not certified robustness:** All adaptive results—including for `infer_arbitrated`—hold only for the five specific white-box attacks tested (`evade_epsad`, `evade_max`, `evade_fusion`, `purify`, `evade_gate`) and are not a proof of a robustness lower bound.
+- **No measured serving latency for the arbitrated mode:** Cost for `infer_arbitrated` is estimated from mean purifications and UNet call counts (`20 + 101 × mean_purifications`), not benchmarked in a live queued serving loop; the mode does not save compute.
+- **Single dataset, seed, and classifier:** All experiments use CIFAR-10, one train/validation split seed (`2026`), and one frozen clean-trained ResNet-18.
+- **No joint cross-family evasion attack:** We did not evaluate a combined attack attempting to evade Feature Squeezing and EPS-AD simultaneously.
+- **Throughput vs. tail latency and hardware dependence:** Queued benchmarks measure average stream throughput (`ms/image`), not per-image waiting tail latency (p95/p99) in the queue; timings depend on GPU and batch size. JPEG squeezing runs on CPU via `libjpeg` (`0.09 ms/image`; nvJPEG was slower at 32×32 and changed the features).
+- **Minor implementation differences from prior releases:** We use `google/ddpm-cifar10-32` instead of `score_sde` NCSN++, implement FreqPure's paper-specified ±0.3 rad low-frequency phase projection rather than the exact phase overwrite in the authors' script (`delta=0` recovers the script's behavior), and implement all attacks natively in PyTorch without ART.
 
 ## Team
 
-Ruqing Liu, Yifan Zhou, and Xinliang Li.
+CSCI 8000 Team 5 (University of Georgia): **Ruqing Liu**, **Yifan Zhou**, and **Xinliang Li**.  
+Individual member contributions are recorded in [Section 7 of the final report](docs/final-report.md#7-team-member-contributions).
 
 ## License
 

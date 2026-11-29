@@ -199,6 +199,101 @@ def test_majority_vote_purified_logits():
     assert torch.allclose(logits.floor(), torch.tensor([[0.0, 3.0], [0.0, 3.0]]))
 
 
+def test_parallel_vote_groups_runs_by_image():
+    from types import SimpleNamespace
+
+    class NoisyIdentity(nn.Module):
+        config = SimpleNamespace(ensemble_runs=3)
+        batch_sizes = []
+
+        def forward(self, x):
+            self.batch_sizes.append(x.shape[0])
+            return (x + 0.01 * torch.randn_like(x)).clamp(0, 1)
+
+    purifier = NoisyIdentity()
+    pipeline = DefensePipeline(TinyClassifier(), purifier, detector=None)
+    x = torch.cat([torch.full((1, 3, 4, 4), 0.9), torch.full((1, 3, 4, 4), 0.1)])
+    logits = pipeline.purified_logits(x)
+    assert purifier.batch_sizes == [6]  # three copies of both images in one pass
+    assert torch.equal(logits.floor(), torch.tensor([[3.0, 0.0], [0.0, 3.0]]))
+
+
+class FlagBright:
+    """Stand-in EPS-AD: flags images whose mean exceeds 0.8."""
+    threshold = 0.8
+
+    def eval(self):
+        return self
+
+    def flags(self, x):
+        scores = x.mean(dim=(1, 2, 3))
+        return scores > self.threshold, scores
+
+
+def test_arbitrated_mode_overturns_only_on_unanimous_purification():
+    class Flip(nn.Module):
+        def forward(self, x):
+            return 1 - x
+
+    class FlipOddCalls(nn.Module):
+        calls = 0
+
+        def forward(self, x):
+            self.calls += 1
+            return 1 - x if self.calls % 2 else x
+
+    class FlipSecondCopy(nn.Module):
+        def forward(self, x):  # the pair of extra runs disagrees: one flips, one does not
+            half = x.shape[0] // 2
+            return torch.cat([x[:half], 1 - x[half:]]) if half else 1 - x
+
+    # rows: unflagged raw 0 | unflagged raw 1 | flagged raw 0
+    x = torch.stack([torch.full((3, 4, 4), v) for v in (0.6, 0.3, 0.9)])
+    raw = TinyClassifier()(x).argmax(1)
+    assert raw.tolist() == [0, 1, 0]
+
+    predictions, flags, runs = DefensePipeline(TinyClassifier(), nn.Identity(), None, FlagBright()).infer_arbitrated(x)
+    assert flags.tolist() == [False, False, True]
+    assert predictions.tolist() == [0, 1, 0] and runs.tolist() == [1, 1, 3]  # purified agrees with raw
+
+    predictions, _, runs = DefensePipeline(TinyClassifier(), Flip(), None, FlagBright()).infer_arbitrated(x)
+    assert predictions.tolist() == [1, 0, 1] and runs.tolist() == [3, 3, 3]  # three purifications agree against raw
+
+    # First run flips, the two extra runs do not: unflagged rows keep raw, the flagged row follows the 2-of-3 vote.
+    predictions, _, runs = DefensePipeline(TinyClassifier(), FlipOddCalls(), None, FlagBright()).infer_arbitrated(x)
+    assert predictions.tolist() == [0, 1, 0] and runs.tolist() == [3, 3, 3]
+
+    # First run flips, extra runs split: not unanimous, so unflagged rows keep raw; the flagged row's vote is 2 flips of 3.
+    class FlipThenSplit(nn.Module):
+        calls = 0
+
+        def forward(self, x):
+            self.calls += 1
+            return 1 - x if self.calls == 1 else FlipSecondCopy()(x)
+
+    predictions, _, _ = DefensePipeline(TinyClassifier(), FlipThenSplit(), None, FlagBright()).infer_arbitrated(x)
+    assert predictions.tolist() == [0, 1, 1]
+
+
+def test_gate_evasion_attack_fools_raw_and_purified_then_hides():
+    from aidefense.adaptive import selective_pgd_gate_evasion
+
+    class ScoreByMean:
+        threshold = -0.6
+
+        def differentiable_score(self, x):
+            return -x[:, 1:].mean(dim=(1, 2, 3))
+
+    x = torch.full((2, 3, 4, 4), 0.45)
+    y = torch.tensor([1, 1])  # TinyClassifier predicts 1 while mean < 0.5
+    adv, found, fraction = selective_pgd_gate_evasion(
+        TinyClassifier(), Brighten(), ScoreByMean(), x, y, epsilon=0.2, steps=10, step_size=0.05, eot=2,
+        random_start=False)
+    assert (adv - x).abs().max() <= 0.2 + 1e-6
+    assert found.all() and (fraction == 0).all()
+    assert TinyClassifier()(adv).argmax(1).ne(y).all() and TinyClassifier()(Brighten()(adv)).argmax(1).ne(y).all()
+
+
 def test_attack_success_rates_use_both_denominators():
     labels = np.array([0, 1, 2, 3])
     undefended_clean = np.array([0, 1, 2, 0])  # three correct

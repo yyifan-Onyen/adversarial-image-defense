@@ -64,19 +64,51 @@ class DefensePipeline:
 
         With ``ensemble_runs > 1`` (FreqPure's evaluation protocol) the output is
         the vote count per class plus half the mean softmax probability, so the
-        argmax is the majority vote with ties broken by mean confidence.
+        argmax is the majority vote with ties broken by mean confidence. The
+        runs are purified together, so the purifier sees ``runs * len(x)`` images.
         """
         runs = getattr(getattr(self.purifier, "config", None), "ensemble_runs", 1)
         if runs == 1:
             return self.classifier(self.purifier(x))
-        votes = probabilities = None
-        for _ in range(runs):
-            logits = self.classifier(self.purifier(x))
-            one_hot = torch.nn.functional.one_hot(logits.argmax(1), logits.shape[1]).to(logits.dtype)
-            votes = one_hot if votes is None else votes + one_hot
-            probability = logits.softmax(1)
-            probabilities = probability if probabilities is None else probabilities + probability
-        return votes + 0.5 * probabilities / runs
+        # All runs share one purifier pass: the batch is tiled ``runs`` times, so
+        # the copies of an image are purified in parallel with independent noise.
+        logits = self.classifier(self.purifier(x.repeat(runs, 1, 1, 1))).view(runs, x.shape[0], -1)
+        votes = torch.nn.functional.one_hot(logits.argmax(2), logits.shape[2]).to(logits.dtype).sum(0)
+        return votes + 0.5 * logits.softmax(2).mean(0)
+
+    @torch.no_grad()
+    def infer_arbitrated(self, x: torch.Tensor):
+        """High-coverage mode: purify every row and arbitrate between raw and purified labels.
+
+        EPS-AD-flagged rows take the majority vote of three independent
+        purifications. Unflagged rows keep the raw label unless three independent
+        purifications all agree on a different one: corrections of adversarial
+        inputs are consistent across runs, purification errors on clean inputs
+        are not. Every row is purified once; only flagged rows and rows whose
+        first purified label differs from the raw label get the two further runs.
+
+        Returns predicted labels, EPS-AD flags, and purifications spent per row.
+        This mode is not part of ``variants``; unlike the routed variants it
+        never skips purification, so it trades compute for coverage.
+        """
+        if self.epsad is None:
+            raise ValueError("the arbitrated mode needs an EPS-AD detector")
+        raw_logits, flags, _ = self.detect(x, "epsad")
+        raw = raw_logits.argmax(1)
+        first = self.classifier(self.purifier(x))
+        predictions = raw.clone()
+        runs = torch.ones(x.shape[0], dtype=torch.long, device=x.device)
+        rows = (flags | first.argmax(1).ne(raw)).nonzero(as_tuple=True)[0]
+        if len(rows):
+            extra = self.classifier(self.purifier(x[rows].repeat(2, 1, 1, 1))).view(2, len(rows), -1)
+            logits = torch.cat([first[rows][None], extra.to(first.dtype)])
+            labels = logits.argmax(2)
+            votes = torch.nn.functional.one_hot(labels, logits.shape[2]).to(logits.dtype).sum(0)
+            majority = (votes + 0.5 * logits.softmax(2).mean(0)).argmax(1)
+            unanimous = labels.eq(labels[0]).all(0)
+            predictions[rows] = torch.where(flags[rows], majority, torch.where(unanimous, labels[0], raw[rows]))
+            runs[rows] = 3
+        return predictions, flags, runs
 
     def surrogate_logits(self, x: torch.Tensor, rule: str = "fusion", temperature: float = 0.1):
         """Soft routing with BPDA squeezers for adaptive PGD optimization.

@@ -1,0 +1,562 @@
+{
+  "protocol": {
+    "split": "test",
+    "examples": 1024,
+    "subset_seed": 2426,
+    "stream_order_seed": 2427,
+    "batch_size": 64,
+    "batch1_examples": 100,
+    "attack": "transfer PGD-8 against the undefended classifier (20 steps, step 1/255)",
+    "device": "cuda",
+    "device_name": "NVIDIA GeForce RTX 5090",
+    "purifier": {
+      "type": "freqpure",
+      "unet": "checkpoints/ddpm-cifar10-32",
+      "max_timestep": 1000,
+      "num_denoising_steps": 100,
+      "amplitude_cut": 10,
+      "phase_cut": 10,
+      "delta": 0.3,
+      "reference_timestep": 50,
+      "sampling": "ddpm",
+      "ensemble_runs": 1,
+      "reference": "once",
+      "reference_eps_steps": 20
+    },
+    "epsad_detector": {
+      "type": "epsad",
+      "checkpoint": "checkpoints/epsad.pt",
+      "threshold": 1.0049545764923096,
+      "target_fpr": 0.05,
+      "unet": "checkpoints/ddpm-cifar10-32",
+      "seed": 2026,
+      "train_examples": 10000,
+      "reference_size": 500,
+      "steps": 20,
+      "attack_epsilon": 0.00392156862745098,
+      "kernel_training_attacks": [
+        "FGSM",
+        "FGSM-L2"
+      ],
+      "epochs": 200,
+      "learning_rate": 0.002,
+      "kernel_batch": 500,
+      "feature_dim": 300,
+      "calibration": "clean validation split (5,000 images)"
+    },
+    "warmup_excluded": true,
+    "queued_policy": "flagged rows purified in full cross-batch batches; remainder flushed at end"
+  },
+  "batch1_latency": {
+    "none": {
+      "clean": {
+        "mean_ms": 1.4756380015751347,
+        "median_ms": 1.3768500066362321,
+        "p95_ms": 1.5100750082638112
+      },
+      "pgd_8": {
+        "mean_ms": 1.3987779972376302,
+        "median_ms": 1.3938500196672976,
+        "p95_ms": 1.489729984314181
+      }
+    },
+    "max": {
+      "clean": {
+        "mean_ms": 51.136045003077015,
+        "median_ms": 6.486049998784438,
+        "p95_ms": 7.11401003936771
+      },
+      "pgd_8": {
+        "mean_ms": 540.6647960003465,
+        "median_ms": 7.209000003058463,
+        "p95_ms": 1137.8863749763696
+      }
+    },
+    "always": {
+      "clean": {
+        "mean_ms": 1102.2437210043427,
+        "median_ms": 1101.176049967762,
+        "p95_ms": 1119.5844150293851
+      },
+      "pgd_8": {
+        "mean_ms": 1095.2011879970087,
+        "median_ms": 1093.9443999959622,
+        "p95_ms": 1110.5780699726893
+      }
+    },
+    "fusion": {
+      "clean": {
+        "mean_ms": 50.299119001138024,
+        "median_ms": 6.471350003266707,
+        "p95_ms": 6.8677950417622915
+      },
+      "pgd_8": {
+        "mean_ms": 301.19623300037347,
+        "median_ms": 6.677400000626221,
+        "p95_ms": 1103.3748600370018
+      }
+    },
+    "epsad": {
+      "clean": {
+        "mean_ms": 265.6806920020608,
+        "median_ms": 199.49245001771487,
+        "p95_ms": 1281.886940030381
+      },
+      "pgd_8": {
+        "mean_ms": 1290.6952259963145,
+        "median_ms": 1286.6405500099063,
+        "p95_ms": 1315.9073049784638
+      }
+    }
+  },
+  "stream": [
+    {
+      "attack_fraction": 0.0,
+      "attacked_examples": 0,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.037435156230003486,
+            "images_per_second": 26712.857663954965,
+            "purified_fraction": 0.0,
+            "accuracy": 0.9091796875
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 15.03932421871923,
+            "images_per_second": 66.49234935405637,
+            "purified_fraction": 0.0341796875,
+            "accuracy": 0.9052734375
+          },
+          "queued": {
+            "ms_per_image": 1.4152964843674454,
+            "images_per_second": 706.5657344912727,
+            "purified_fraction": 0.0341796875,
+            "accuracy": 0.90625
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 28.57709931640784,
+            "images_per_second": 34.99305471587313,
+            "purified_fraction": 1.0,
+            "accuracy": 0.86328125
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 17.02007695314478,
+            "images_per_second": 58.75414093326007,
+            "purified_fraction": 0.0478515625,
+            "accuracy": 0.8994140625
+          },
+          "queued": {
+            "ms_per_image": 1.698170507836494,
+            "images_per_second": 588.8690183849804,
+            "purified_fraction": 0.0478515625,
+            "accuracy": 0.896484375
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 21.31468583985452,
+            "images_per_second": 46.916009342731435,
+            "purified_fraction": 0.0517578125,
+            "accuracy": 0.90625
+          },
+          "queued": {
+            "ms_per_image": 7.130078906243398,
+            "images_per_second": 140.2509022900655,
+            "purified_fraction": 0.0546875,
+            "accuracy": 0.9072265625
+          }
+        }
+      }
+    },
+    {
+      "attack_fraction": 0.05,
+      "attacked_examples": 51,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.03390947262005284,
+            "images_per_second": 29490.284653045182,
+            "purified_fraction": 0.0,
+            "accuracy": 0.86328125
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 17.06140546872348,
+            "images_per_second": 58.611818459691015,
+            "purified_fraction": 0.0517578125,
+            "accuracy": 0.880859375
+          },
+          "queued": {
+            "ms_per_image": 1.7466470703197956,
+            "images_per_second": 572.5255072949046,
+            "purified_fraction": 0.0517578125,
+            "accuracy": 0.8828125
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 30.21249677732385,
+            "images_per_second": 33.09888644325997,
+            "purified_fraction": 1.0,
+            "accuracy": 0.859375
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 17.176786816378353,
+            "images_per_second": 58.21810625526791,
+            "purified_fraction": 0.05859375,
+            "accuracy": 0.86328125
+          },
+          "queued": {
+            "ms_per_image": 1.8764054687494536,
+            "images_per_second": 532.9338549980131,
+            "purified_fraction": 0.05859375,
+            "accuracy": 0.865234375
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 22.391612402373084,
+            "images_per_second": 44.65957975826783,
+            "purified_fraction": 0.0927734375,
+            "accuracy": 0.8984375
+          },
+          "queued": {
+            "ms_per_image": 8.457930175779893,
+            "images_per_second": 118.23223640029536,
+            "purified_fraction": 0.091796875,
+            "accuracy": 0.8955078125
+          }
+        }
+      }
+    },
+    {
+      "attack_fraction": 0.1,
+      "attacked_examples": 102,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.034422558599089825,
+            "images_per_second": 29050.716759515988,
+            "purified_fraction": 0.0,
+            "accuracy": 0.81640625
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 17.12144970707641,
+            "images_per_second": 58.40626915994697,
+            "purified_fraction": 0.0673828125,
+            "accuracy": 0.8486328125
+          },
+          "queued": {
+            "ms_per_image": 3.060707714837463,
+            "images_per_second": 326.72182160755733,
+            "purified_fraction": 0.0673828125,
+            "accuracy": 0.849609375
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 28.50659365236652,
+            "images_per_second": 35.07960341368192,
+            "purified_fraction": 1.0,
+            "accuracy": 0.8623046875
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 17.163102343772607,
+            "images_per_second": 58.26452467451702,
+            "purified_fraction": 0.06640625,
+            "accuracy": 0.8310546875
+          },
+          "queued": {
+            "ms_per_image": 3.0631532226266245,
+            "images_per_second": 326.46097903731686,
+            "purified_fraction": 0.06640625,
+            "accuracy": 0.83203125
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 22.477798437478214,
+            "images_per_second": 44.488342698751865,
+            "purified_fraction": 0.1494140625,
+            "accuracy": 0.90234375
+          },
+          "queued": {
+            "ms_per_image": 10.25270712892734,
+            "images_per_second": 97.53521557038975,
+            "purified_fraction": 0.150390625,
+            "accuracy": 0.8984375
+          }
+        }
+      }
+    },
+    {
+      "attack_fraction": 0.25,
+      "attacked_examples": 256,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.035069824207312195,
+            "images_per_second": 28514.542704536743,
+            "purified_fraction": 0.0,
+            "accuracy": 0.677734375
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 17.020920898403347,
+            "images_per_second": 58.75122773726099,
+            "purified_fraction": 0.130859375,
+            "accuracy": 0.7685546875
+          },
+          "queued": {
+            "ms_per_image": 4.830881542943644,
+            "images_per_second": 207.00155677811574,
+            "purified_fraction": 0.130859375,
+            "accuracy": 0.7705078125
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 28.547165039071842,
+            "images_per_second": 35.02974808991797,
+            "purified_fraction": 1.0,
+            "accuracy": 0.8427734375
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 17.163346582037775,
+            "images_per_second": 58.26369555728401,
+            "purified_fraction": 0.09375,
+            "accuracy": 0.73046875
+          },
+          "queued": {
+            "ms_per_image": 3.16621816409679,
+            "images_per_second": 315.83420603780934,
+            "purified_fraction": 0.09375,
+            "accuracy": 0.728515625
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 22.927786718696552,
+            "images_per_second": 43.61519985636233,
+            "purified_fraction": 0.27734375,
+            "accuracy": 0.880859375
+          },
+          "queued": {
+            "ms_per_image": 13.891276757760807,
+            "images_per_second": 71.98762341563153,
+            "purified_fraction": 0.2861328125,
+            "accuracy": 0.87890625
+          }
+        }
+      }
+    },
+    {
+      "attack_fraction": 0.5,
+      "attacked_examples": 512,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.03453046878121313,
+            "images_per_second": 28959.931193985598,
+            "purified_fraction": 0.0,
+            "accuracy": 0.4560546875
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 17.26777998050011,
+            "images_per_second": 57.91132392984301,
+            "purified_fraction": 0.2294921875,
+            "accuracy": 0.6591796875
+          },
+          "queued": {
+            "ms_per_image": 6.987112890669778,
+            "images_per_second": 143.120630172635,
+            "purified_fraction": 0.2294921875,
+            "accuracy": 0.658203125
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 28.557685546900302,
+            "images_per_second": 35.016843306776366,
+            "purified_fraction": 1.0,
+            "accuracy": 0.8330078125
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 17.564839355486583,
+            "images_per_second": 56.931918349007745,
+            "purified_fraction": 0.162109375,
+            "accuracy": 0.5849609375
+          },
+          "queued": {
+            "ms_per_image": 5.113202734378319,
+            "images_per_second": 195.5721398012558,
+            "purified_fraction": 0.162109375,
+            "accuracy": 0.5849609375
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 25.006683105459615,
+            "images_per_second": 39.989309888990185,
+            "purified_fraction": 0.5185546875,
+            "accuracy": 0.85546875
+          },
+          "queued": {
+            "ms_per_image": 20.819886035155832,
+            "images_per_second": 48.03100258625,
+            "purified_fraction": 0.5224609375,
+            "accuracy": 0.8564453125
+          }
+        }
+      }
+    },
+    {
+      "attack_fraction": 0.75,
+      "attacked_examples": 768,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.03411894533655868,
+            "images_per_second": 29309.2295244101,
+            "purified_fraction": 0.0,
+            "accuracy": 0.2265625
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 18.80686445315405,
+            "images_per_second": 53.1720746162071,
+            "purified_fraction": 0.3427734375,
+            "accuracy": 0.544921875
+          },
+          "queued": {
+            "ms_per_image": 10.255998925799759,
+            "images_per_second": 97.50391036844033,
+            "purified_fraction": 0.3427734375,
+            "accuracy": 0.5400390625
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 28.68853769530233,
+            "images_per_second": 34.85712693413953,
+            "purified_fraction": 1.0,
+            "accuracy": 0.83203125
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 17.501079199178093,
+            "images_per_second": 57.13933344447485,
+            "purified_fraction": 0.21875,
+            "accuracy": 0.4287109375
+          },
+          "queued": {
+            "ms_per_image": 6.710701562496979,
+            "images_per_second": 149.01571626855522,
+            "purified_fraction": 0.21875,
+            "accuracy": 0.42578125
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 28.742512597659697,
+            "images_per_second": 34.79166953836259,
+            "purified_fraction": 0.7578125,
+            "accuracy": 0.8251953125
+          },
+          "queued": {
+            "ms_per_image": 28.152341894553956,
+            "images_per_second": 35.521023570456464,
+            "purified_fraction": 0.76171875,
+            "accuracy": 0.8349609375
+          }
+        }
+      }
+    },
+    {
+      "attack_fraction": 1.0,
+      "attacked_examples": 1024,
+      "variants": {
+        "none": {
+          "per_batch": {
+            "ms_per_image": 0.03364062501987064,
+            "images_per_second": 29725.9637539233,
+            "purified_fraction": 0.0,
+            "accuracy": 0.0
+          }
+        },
+        "max": {
+          "per_batch": {
+            "ms_per_image": 19.338868164084033,
+            "images_per_second": 51.709334357901604,
+            "purified_fraction": 0.435546875,
+            "accuracy": 0.4169921875
+          },
+          "queued": {
+            "ms_per_image": 12.69295703127682,
+            "images_per_second": 78.783848203054,
+            "purified_fraction": 0.435546875,
+            "accuracy": 0.4140625
+          }
+        },
+        "always": {
+          "per_batch": {
+            "ms_per_image": 28.62071513675346,
+            "images_per_second": 34.93972792859547,
+            "purified_fraction": 1.0,
+            "accuracy": 0.8017578125
+          }
+        },
+        "fusion": {
+          "per_batch": {
+            "ms_per_image": 18.64403574222706,
+            "images_per_second": 53.636455852478875,
+            "purified_fraction": 0.2646484375,
+            "accuracy": 0.2548828125
+          },
+          "queued": {
+            "ms_per_image": 8.83606240233803,
+            "images_per_second": 113.17258236376864,
+            "purified_fraction": 0.2646484375,
+            "accuracy": 0.25390625
+          }
+        },
+        "epsad": {
+          "per_batch": {
+            "ms_per_image": 34.14806523437619,
+            "images_per_second": 29.28423596290075,
+            "purified_fraction": 1.0,
+            "accuracy": 0.8095703125
+          },
+          "queued": {
+            "ms_per_image": 34.67544892578189,
+            "images_per_second": 28.83884797397619,
+            "purified_fraction": 1.0,
+            "accuracy": 0.7880859375
+          }
+        }
+      }
+    }
+  ]
+}

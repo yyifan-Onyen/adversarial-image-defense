@@ -1,0 +1,192 @@
+{
+  "protocol": {
+    "split": "test",
+    "examples": 1000,
+    "subset_seed": 2326,
+    "seed": 2026,
+    "batch_seed": "seed + 2000 + batch index",
+    "batch_size": 125,
+    "threat_model": "white-box, L-infinity",
+    "epsilon_linf": 0.03137254901960784,
+    "steps": 100,
+    "step_size": 0.007,
+    "eot_samples": 10,
+    "freqpure_surrogate_denoising_steps": 10,
+    "purified_tolerance": 0.3,
+    "new_attack": "evade_gate",
+    "base_attacks": [
+      "evade_epsad",
+      "evade_max",
+      "evade_fusion",
+      "purify"
+    ],
+    "base": "runs\\vote\\vote-adaptive.npz",
+    "worst_case": "per image, over the listed attacks",
+    "runs_per_candidate": 5,
+    "replay": "modes from saved purification runs, averaged over cyclic 3-run windows",
+    "end_to_end": "DefensePipeline.infer_arbitrated, one run per candidate",
+    "epsad_flags": "one draw per candidate",
+    "timing": "not measured",
+    "purifier": {
+      "type": "freqpure",
+      "unet": "checkpoints/ddpm-cifar10-32",
+      "max_timestep": 1000,
+      "num_denoising_steps": 100,
+      "amplitude_cut": 10,
+      "phase_cut": 10,
+      "delta": 0.3,
+      "reference_timestep": 50,
+      "sampling": "ddpm",
+      "ensemble_runs": 1,
+      "reference": "once",
+      "reference_eps_steps": 20
+    },
+    "epsad_detector": {
+      "type": "epsad",
+      "checkpoint": "checkpoints/epsad.pt",
+      "threshold": 1.0049545764923096,
+      "target_fpr": 0.05,
+      "unet": "checkpoints/ddpm-cifar10-32",
+      "seed": 2026,
+      "train_examples": 10000,
+      "reference_size": 500,
+      "steps": 20,
+      "attack_epsilon": 0.00392156862745098,
+      "kernel_training_attacks": [
+        "FGSM",
+        "FGSM-L2"
+      ],
+      "epochs": 200,
+      "learning_rate": 0.002,
+      "kernel_batch": 500,
+      "feature_dim": 300,
+      "calibration": "clean validation split (5,000 images)"
+    }
+  },
+  "replay_accuracy": {
+    "always_single": {
+      "clean": 0.8683999999999998,
+      "evade_epsad": 0.851,
+      "evade_max": 0.8553999999999999,
+      "evade_fusion": 0.849,
+      "purify": 0.231,
+      "evade_gate": 0.559,
+      "worst_four": 0.23,
+      "worst_five": 0.2078
+    },
+    "always_vote3": {
+      "clean": 0.8822000000000001,
+      "evade_epsad": 0.8694,
+      "evade_max": 0.8776,
+      "evade_fusion": 0.864,
+      "purify": 0.2248,
+      "evade_gate": 0.5736,
+      "worst_four": 0.2248,
+      "worst_five": 0.2168
+    },
+    "epsad_routed_vote3": {
+      "clean": 0.9182,
+      "evade_epsad": 0.135,
+      "evade_max": 0.8776,
+      "evade_fusion": 0.864,
+      "purify": 0.2248,
+      "evade_gate": 0.364,
+      "worst_four": 0.0394,
+      "worst_five": 0.0376
+    },
+    "arbitrated": {
+      "clean": 0.917,
+      "evade_epsad": 0.7807999999999999,
+      "evade_max": 0.8776,
+      "evade_fusion": 0.864,
+      "purify": 0.2248,
+      "evade_gate": 0.45039999999999997,
+      "worst_four": 0.22440000000000002,
+      "worst_five": 0.2136
+    }
+  },
+  "epsad_flagged_fraction": {
+    "clean": 0.047,
+    "evade_epsad": 0.156,
+    "evade_max": 1.0,
+    "evade_fusion": 1.0,
+    "purify": 0.999,
+    "evade_gate": 0.498
+  },
+  "raw_accuracy": {
+    "clean": 0.921,
+    "evade_epsad": 0.0,
+    "evade_max": 0.0,
+    "evade_fusion": 0.0,
+    "purify": 0.243,
+    "evade_gate": 0.0
+  },
+  "evade_gate_search": {
+    "seen_raw_misclassified_and_undetected": 0.603,
+    "mean_surrogate_fraction_still_correct_at_kept_step": 0.42739999294281006
+  },
+  "replay_differences": {
+    "worst_four: arbitrated minus epsad_routed_vote3": {
+      "points": 18.5,
+      "interval_95_points": [
+        16.259999999999998,
+        20.84
+      ]
+    },
+    "worst_four: arbitrated minus always_single": {
+      "points": -0.5600000000000004,
+      "interval_95_points": [
+        -1.1600000000000001,
+        0.01999999999999973
+      ]
+    },
+    "worst_five: arbitrated minus epsad_routed_vote3": {
+      "points": 17.599999999999998,
+      "interval_95_points": [
+        15.440000000000001,
+        19.82
+      ]
+    },
+    "worst_five: arbitrated minus always_single": {
+      "points": 0.5799999999999997,
+      "interval_95_points": [
+        -0.04000000000000017,
+        1.2
+      ]
+    },
+    "evade_gate: arbitrated minus epsad_routed_vote3": {
+      "points": 8.639999999999999,
+      "interval_95_points": [
+        7.199999999999999,
+        10.100000000000001
+      ]
+    },
+    "evade_gate: arbitrated minus always_single": {
+      "points": -10.86,
+      "interval_95_points": [
+        -12.2,
+        -9.56
+      ]
+    }
+  },
+  "end_to_end_arbitrated": {
+    "accuracy": {
+      "clean": 0.915,
+      "evade_epsad": 0.784,
+      "evade_max": 0.866,
+      "evade_fusion": 0.871,
+      "purify": 0.239,
+      "evade_gate": 0.444,
+      "worst_four": 0.239,
+      "worst_five": 0.224
+    },
+    "mean_purifications_per_image": {
+      "clean": 1.326,
+      "evade_epsad": 2.844,
+      "evade_max": 3.0,
+      "evade_fusion": 3.0,
+      "purify": 2.998,
+      "evade_gate": 2.64
+    }
+  }
+}

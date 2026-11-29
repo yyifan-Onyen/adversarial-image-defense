@@ -1,0 +1,189 @@
+{
+  "protocol": {
+    "split": "test",
+    "examples": 1000,
+    "subset_seed": 2027,
+    "seed": 2026,
+    "runs_per_image": 5,
+    "batch_size": 64,
+    "copies_per_pass": 3,
+    "conditions": [
+      "cw_l2"
+    ],
+    "attacks_target": "unprotected classifier (transfer)",
+    "pgd": "20 steps, step epsilon / 8, random start",
+    "cw_l2": {
+      "steps": 100,
+      "binary_search_steps": 3,
+      "learning_rate": 0.01,
+      "initial_const": 0.1,
+      "confidence": 0.0
+    },
+    "device": "cuda",
+    "purifier": {
+      "type": "freqpure",
+      "unet": "checkpoints/ddpm-cifar10-32",
+      "max_timestep": 1000,
+      "num_denoising_steps": 100,
+      "amplitude_cut": 10,
+      "phase_cut": 10,
+      "delta": 0.3,
+      "reference_timestep": 50,
+      "sampling": "ddpm",
+      "ensemble_runs": 1,
+      "reference": "once",
+      "reference_eps_steps": 20
+    },
+    "epsad_detector": {
+      "type": "epsad",
+      "checkpoint": "checkpoints/epsad.pt",
+      "threshold": 1.0049545764923096,
+      "target_fpr": 0.05,
+      "unet": "checkpoints/ddpm-cifar10-32",
+      "seed": 2026,
+      "train_examples": 10000,
+      "reference_size": 500,
+      "steps": 20,
+      "attack_epsilon": 0.00392156862745098,
+      "kernel_training_attacks": [
+        "FGSM",
+        "FGSM-L2"
+      ],
+      "epochs": 200,
+      "learning_rate": 0.002,
+      "kernel_batch": 500,
+      "feature_dim": 300,
+      "calibration": "clean validation split (5,000 images)"
+    },
+    "timing": "not measured",
+    "vote_rule": "hard: majority, ties to mean softmax; soft: mean softmax; each averaged over cyclic windows of the runs"
+  },
+  "conditions": {
+    "cw_l2": {
+      "examples": 1000,
+      "runs": 5,
+      "raw_accuracy": 0.0,
+      "single_run_accuracy_each": [
+        0.855,
+        0.863,
+        0.846,
+        0.86,
+        0.867
+      ],
+      "epsad_flagged_fraction": 0.582,
+      "first_two_runs_agree": 0.878,
+      "expected_runs_for_early_stopped_3_vote": 2.122,
+      "first_two_runs": {
+        "both_correct": 0.809,
+        "neither_correct": 0.091,
+        "exactly_one_correct": 0.09999999999999995
+      },
+      "always": {
+        "single": {
+          "accuracy": 0.8582000000000001
+        },
+        "hard_vote_3": {
+          "accuracy": 0.8745999999999999,
+          "gain_over_single_points": 1.6399999999999997,
+          "gain_95_interval_points": [
+            1.1199999999999997,
+            2.1999999999999993
+          ]
+        },
+        "hard_vote_5": {
+          "accuracy": 0.881,
+          "gain_over_single_points": 2.28,
+          "gain_95_interval_points": [
+            1.3994999999999997,
+            3.1399999999999997
+          ]
+        },
+        "soft_vote_2": {
+          "accuracy": 0.8728,
+          "gain_over_single_points": 1.4599999999999997,
+          "gain_95_interval_points": [
+            0.9399999999999998,
+            2.0199999999999996
+          ]
+        },
+        "soft_vote_3": {
+          "accuracy": 0.8774000000000001,
+          "gain_over_single_points": 1.9199999999999995,
+          "gain_95_interval_points": [
+            1.3199999999999996,
+            2.5
+          ]
+        },
+        "soft_vote_4": {
+          "accuracy": 0.8825999999999999,
+          "gain_over_single_points": 2.44,
+          "gain_95_interval_points": [
+            1.7399999999999995,
+            3.180500000000001
+          ]
+        },
+        "soft_vote_5": {
+          "accuracy": 0.878,
+          "gain_over_single_points": 1.9799999999999998,
+          "gain_95_interval_points": [
+            1.0994999999999995,
+            2.9
+          ]
+        }
+      },
+      "epsad_routed": {
+        "single": {
+          "accuracy": 0.5586
+        },
+        "hard_vote_3": {
+          "accuracy": 0.565,
+          "gain_over_single_points": 0.6399999999999999,
+          "gain_95_interval_points": [
+            0.3399999999999999,
+            0.9399999999999998
+          ]
+        },
+        "hard_vote_5": {
+          "accuracy": 0.566,
+          "gain_over_single_points": 0.7399999999999999,
+          "gain_95_interval_points": [
+            0.3,
+            1.2
+          ]
+        },
+        "soft_vote_2": {
+          "accuracy": 0.566,
+          "gain_over_single_points": 0.7399999999999999,
+          "gain_95_interval_points": [
+            0.43999999999999984,
+            1.0405000000000018
+          ]
+        },
+        "soft_vote_3": {
+          "accuracy": 0.5665999999999999,
+          "gain_over_single_points": 0.8,
+          "gain_95_interval_points": [
+            0.47999999999999987,
+            1.14
+          ]
+        },
+        "soft_vote_4": {
+          "accuracy": 0.5684,
+          "gain_over_single_points": 0.98,
+          "gain_95_interval_points": [
+            0.6199999999999999,
+            1.38
+          ]
+        },
+        "soft_vote_5": {
+          "accuracy": 0.566,
+          "gain_over_single_points": 0.7399999999999999,
+          "gain_95_interval_points": [
+            0.31999999999999984,
+            1.16
+          ]
+        }
+      }
+    }
+  }
+}

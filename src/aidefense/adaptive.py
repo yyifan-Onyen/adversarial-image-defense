@@ -23,6 +23,14 @@ the exact, stochastic pipeline (worst case over attacks, per image).
   purification. A one-step surrogate markedly overstates robustness (validation:
   84.0% vs 31.6% purified accuracy with a ten-step surrogate), so the default
   is ten steps.
+* ``evade_gate`` (``selective_pgd_gate_evasion``): targets the arbitrated mode
+  (``DefensePipeline.infer_arbitrated``), whose unflagged path returns the raw
+  label unless three purifications agree on another one. The candidate must be
+  misclassified by the raw classifier, stay under the EPS-AD threshold, and
+  stop purification from restoring the label. Each step follows the raw and
+  the EOT-through-surrogate classifier losses until the raw label is wrong and
+  at most ``purified_tolerance`` of the EOT samples are still classified
+  correctly, and the negative EPS-AD score afterwards.
 """
 
 import dataclasses
@@ -108,6 +116,56 @@ def pgd_eot_through_purifier(classifier, surrogate, x, y, epsilon, steps, step_s
                 grad += torch.autograd.grad(loss, adv)[0]
         adv = _project(adv.detach() + step_size * grad.sign(), x, epsilon)
     return adv.detach()
+
+
+def selective_pgd_gate_evasion(classifier, surrogate, epsad, x, y, epsilon, steps, step_size, eot,
+                               purified_tolerance=0.3, random_start=True):
+    """Selective PGD against the arbitrated mode's unflagged path.
+
+    Returns the candidates, whether each was seen misclassified by the raw
+    classifier and undetected, and the lowest fraction of EOT samples the
+    surrogate still classified correctly at such a step (1.0 if none was seen).
+    Among those steps the candidate with the lowest fraction is kept.
+    """
+    adv = x.clone()
+    if random_start:
+        adv = _project(adv + torch.empty_like(adv).uniform_(-epsilon, epsilon), x, epsilon)
+    best = x.clone()
+    found = torch.zeros(len(x), dtype=torch.bool, device=x.device)
+    best_fraction = torch.ones(len(x), device=x.device)
+    unit = lambda g: g / g.abs().amax(dim=(1, 2, 3), keepdim=True).clamp_min(1e-12)
+    for _ in range(steps):
+        adv = adv.detach().requires_grad_(True)
+        purified_grad = torch.zeros_like(adv)
+        purified_correct = torch.zeros(len(x), device=x.device)
+        with torch.enable_grad():
+            raw_logits = classifier(adv)
+            raw_grad = torch.autograd.grad(F.cross_entropy(raw_logits, y, reduction="sum"), adv)[0]
+            for _ in range(eot):
+                logits = classifier(surrogate(adv))
+                purified_grad += torch.autograd.grad(F.cross_entropy(logits, y, reduction="sum"), adv)[0]
+                purified_correct += logits.detach().argmax(1).eq(y)
+        fraction = purified_correct / eot
+        raw_fooled = raw_logits.detach().argmax(1).ne(y)
+        if hasattr(epsad, "score_and_input_gradient"):
+            score, score_grad = epsad.score_and_input_gradient(adv.detach())
+        else:
+            with torch.enable_grad():
+                score_var = epsad.differentiable_score(adv)
+                score_grad = torch.autograd.grad(score_var.sum(), adv)[0]
+            score = score_var.detach()
+        # Fool the raw classifier and the purified prediction first, then hide from EPS-AD.
+        fooled = raw_fooled & (fraction <= purified_tolerance)
+        grad = torch.where(fooled[:, None, None, None], -score_grad, unit(raw_grad) + unit(purified_grad))
+        with torch.no_grad():
+            bypass = raw_fooled & (score <= epsad.threshold)
+            better = bypass & ((fraction < best_fraction) | ~found)
+            best[better] = adv.detach()[better]
+            best_fraction[better] = fraction[better]
+            found |= bypass
+            adv = _project(adv.detach() + step_size * grad.sign(), x, epsilon)
+    best[~found] = adv[~found]
+    return best.detach(), found, best_fraction
 
 
 def run_adaptive_evaluation(

@@ -185,6 +185,18 @@ To retrain instead of downloading the weights, run `adversarial-image-defense tr
 
 `evaluate`, `adaptive-attack`, and `benchmark-latency` default to the once-reference FreqPure spec in [`configs/freqpure-ref-once.json`](configs/freqpure-ref-once.json); [`configs/freqpure.json`](configs/freqpure.json) is the released per-step reference, and [`configs/freqpure-ref-once-vote3.json`](configs/freqpure-ref-once-vote3.json) purifies every routed image three times in parallel and takes the majority vote. `--device auto` selects CUDA, then Apple MPS, then CPU. Checkpoints, data, and run output are ignored by Git. Validation-split runs (`--split validation`) are for integration checks and model selection only.
 
+## Demo
+
+[`demo/index.html`](demo/index.html) is a single offline page: open it in a browser, with no server and no network. It shows where each image leaves the arbitrated mode. A table gives, for six kinds of input (clean, PGD 8/255, C&W L2, and the white-box attacks `evade_epsad`, `purify`, and `evade_gate`), the share of 1,000 test images that left through each of the rule's nine exits. Selecting a cell walks through real images from that cell: the input and its amplified perturbation, the raw prediction, the EPS-AD score against the threshold, every purification run that path used, the rule that fired, and the output and diffusion-model call count of each mode.
+
+The committed page was generated on November 29, 2026 on an RTX 5090 with the released weights. To regenerate it (roughly ten minutes on that GPU):
+
+```bash
+python scripts/export_demo.py
+```
+
+The script uses the 1,000-image subset of the adaptive evaluation. It generates the PGD and C&W inputs itself and reads the three white-box inputs from `runs/vote/vote-adaptive.candidates.npz` and `runs/vote/vote-gate.candidates.npz`, which `scripts/vote_adaptive.py` and `scripts/vote_gate_attack.py` write in step 5; without those two files the white-box columns are left out. Up to four images per cell are drawn at random with a fixed seed, none are picked by hand. The shares on the page are the counts of that one run (one detector draw and three purification runs per image), so they differ from the averaged tables in the report by sampling noise. The run also writes `demo/demo-data.json` (not committed); after editing `demo/template.html`, `python scripts/export_demo.py --from-data demo/demo-data.json` rebuilds the page without rerunning the models.
+
 ## Earlier design
 
 The proposal's first purifier was a small residual autoencoder trained with reconstruction, classification, and identity losses (`train-purifier`). It recovered at most 69.3% PGD accuracy on validation while lowering clean accuracy to 80.5%, so it was replaced by FreqPure before any test-set evaluation; its validation results are archived in [`results/validation/autoencoder-30epoch-val1000.json`](results/validation/autoencoder-30epoch-val1000.json) and summarized in [final report, Section 4.2](docs/final-report.md#42-design-time-validation-ablations-validation-split-only). The planned purifier-loss ablation applied to that trained autoencoder and was replaced by the FreqPure reference ablation.
@@ -194,7 +206,8 @@ The proposal's first purifier was a small residual autoencoder trained with reco
 - **Dataset:** CIFAR-10 (Krizhevsky, 2009), loaded via TorchVision or the pinned Hugging Face mirror `uoft-cs/cifar10@0b2714987fa478483af9968de7c934580d0bb9a2` (`scripts/download_cifar10_parquet.sh`).
 - **Pretrained diffusion model:** [`google/ddpm-cifar10-32`](https://huggingface.co/google/ddpm-cifar10-32) (Ho et al., NeurIPS 2020), loaded via Hugging Face `diffusers` and kept frozen throughout all experiments.
 - **Prior methods and reference repositories:** The classifier architecture (ResNet-18, He et al., CVPR 2016), Feature Squeezing (Xu et al., NDSS 2018), EPS-AD (Zhang et al., ICML 2023; [`ZSHsh98/EPS-AD`](https://github.com/ZSHsh98/EPS-AD)), FreqPure (Pei et al., ICML 2025; [`GaozhengPei/FreqPure`](https://github.com/GaozhengPei/FreqPure)), multi-run ensemble voting, and standard attack paradigms (FGSM, PGD, C&W L2, BPDA, Selective PGD, EOT-PGD) are existing work. All attacks are native PyTorch implementations; although the proposal mentioned ART, ART is not used.
-- **AI coding tools disclosure:** Our unified PyTorch re-implementations of Feature Squeezing, EPS-AD, and FreqPure, as well as the white-box adaptive evaluation components (including `evade_gate`), were written with the assistance of AI coding tools. Experimental design, ablation hypotheses, queueing and arbitration rules, verification, and interpretation were carried out by the team.
+- **Typeface of the demo page:** Archivo (The Archivo Project Authors, SIL Open Font License 1.1), embedded in `demo/template.html`.
+- **AI coding tools disclosure:** Our unified PyTorch re-implementations of Feature Squeezing, EPS-AD, and FreqPure, the white-box adaptive evaluation components (including `evade_gate`), and the demo page and its export script were written with the assistance of AI coding tools. Experimental design, ablation hypotheses, queueing and arbitration rules, verification, and interpretation were carried out by the team.
 
 ## Limitations
 

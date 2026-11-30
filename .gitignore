@@ -28,3 +28,6 @@ wandb/
 
 # Notebook checkpoints
 .ipynb_checkpoints/
+
+# Demo export data (demo/index.html already contains it)
+demo/demo-data.json
